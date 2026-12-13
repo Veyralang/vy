@@ -1,0 +1,23 @@
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.2'
+      - name: Build release binary
+        run: |
+          make build
+          ./bin/veyra --version
+          ./bin/veyra test
+          ./bin/veyra build src/main.vy --release -o build/veyra_hello
+          ./build/veyra_hello

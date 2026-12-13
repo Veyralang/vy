@@ -1,0 +1,16 @@
+# Proposed GitHub Linguist Definition for Veyra
+# Upstream repository: https://github.com/github-linguist/linguist
+# File: lib/linguist/languages.yml
+#
+# Note: Until accepted upstream into github-linguist/linguist, GitHub's repository
+# language bar will not automatically display "Veyra" even with .gitattributes.
+
+Veyra:
+  type: programming
+  color: "#4B6BFB"
+  extensions:
+    - ".vy"
+  tm_scope: source.veyra
+  ace_mode: rust
+  codemirror_mode: rust
+  language_id: 0

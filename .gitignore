@@ -1,0 +1,22 @@
+# Build artifacts and binaries
+/bin/
+/target/
+/build/
+/.veyra-cache/
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+*.out
+
+# Generated C intermediate files from veyra build
+*.vy.c
+
+# IDE and OS files
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

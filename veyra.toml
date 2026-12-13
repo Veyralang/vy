@@ -1,0 +1,10 @@
+[package]
+name = "veyra"
+version = "0.1.0"
+entry = "src/main.vy"
+description = "Veyra programming language workspace and self-hosting compiler"
+license = "MIT"
+
+[build]
+target = "native"
+optimization = "debug"

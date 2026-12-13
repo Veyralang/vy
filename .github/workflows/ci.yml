@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.2'
+      - name: Build Veyra bootstrap compiler
+        run: make build
+      - name: Run bootstrap compiler unit tests
+        run: cd bootstrap && go test -v ./...
+      - name: Run Veyra doctor
+        run: ./bin/veyra doctor
+      - name: Run Veyra test suites
+        run: ./bin/veyra test
+      - name: Run negative compiler tests
+        run: bash ./scripts/run_negative_tests.sh ./bin/veyra
+      - name: Build and run examples
+        run: |
+          ./bin/veyra run src/main.vy
+          ./bin/veyra run compiler/main.vy
+          ./bin/veyra run examples/hello_world/main.vy
+          ./bin/veyra run examples/cli_app/main.vy
+          ./bin/veyra run examples/file_io/main.vy
+          ./bin/veyra run examples/json_api/main.vy
+          ./bin/veyra run examples/ffi_c/main.vy
+          ./bin/veyra build examples/http_server/main.vy -o build/http_server

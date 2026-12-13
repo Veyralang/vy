@@ -1,0 +1,26 @@
+name: Docs
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.2'
+      - name: Generate and verify API docs
+        run: |
+          make build
+          make doc
+          test -f README.md
+          test -f SPECIFICATION.md
+          test -f docs/api/core.md

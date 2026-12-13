@@ -1,0 +1,5 @@
+# Veyra language association for GitHub Linguist
+# Note: Custom languages require upstream registration in github-linguist/linguist
+# (lib/linguist/languages.yml) for full GitHub UI language bar recognition.
+*.vy linguist-language=Veyra
+*.vy linguist-detectable=true

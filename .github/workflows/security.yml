@@ -1,0 +1,23 @@
+name: Security
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.2'
+      - name: Compile C11 runtime with strict warnings
+        run: gcc -std=c11 -Wall -Wextra -Werror -c runtime/veyra_runtime.c -o /tmp/veyra_runtime.o
+      - name: Run Go vet
+        run: cd bootstrap && go vet ./...
