@@ -14,6 +14,9 @@ type CGen struct {
 	prog      *ir.Program
 	checker   *sema.Checker
 	sb        strings.Builder
+	strDecls  strings.Builder
+	strLits   map[string]string
+	strCount  int
 	tmpCount  int
 	testMode  bool
 	fnDecls   map[string]*ir.FuncItem
@@ -27,6 +30,7 @@ func Generate(prog *ir.Program, checker *sema.Checker, testMode bool) string {
 		prog:      prog,
 		checker:   checker,
 		testMode:  testMode,
+		strLits:   make(map[string]string),
 		fnDecls:   make(map[string]*ir.FuncItem),
 		monomorph: make(map[string]bool),
 	}
@@ -38,8 +42,20 @@ func Generate(prog *ir.Program, checker *sema.Checker, testMode bool) string {
 	g.emitExterns()
 	g.emitConsts()
 	g.emitForwardDecls()
+
+	var bodyOut strings.Builder
+	saved := g.sb
+	g.sb = bodyOut
 	g.emitFunctionsAndTests()
 	g.emitEntryMain()
+	bodyStr := g.sb.String()
+	g.sb = saved
+
+	if g.strDecls.Len() > 0 {
+		g.sb.WriteString(g.strDecls.String())
+		g.sb.WriteString("\n")
+	}
+	g.sb.WriteString(bodyStr)
 	return g.sb.String()
 }
 
@@ -224,7 +240,11 @@ func (g *CGen) emitFnSignature(out *strings.Builder, fn *ir.FuncItem, subst map[
 	if subst != nil {
 		fnName = g.mangledGenericName(fn.Name, subst, fn.TypeParams)
 	}
-	fmt.Fprintf(out, "static %s %s(%s)", g.cType(retTy), fnName, paramStr)
+	qual := "static"
+	if fn.IsInline {
+		qual = "static inline"
+	}
+	fmt.Fprintf(out, "%s %s %s(%s)", qual, g.cType(retTy), fnName, paramStr)
 }
 
 func (g *CGen) mangledGenericName(base string, subst map[string]sema.Type, typeParams []string) string {
@@ -343,7 +363,12 @@ func (g *CGen) emitStmt(out *strings.Builder, s ast.Stmt, depth int, subst map[s
 		ty = substituteType(ty, subst)
 		fmt.Fprintf(out, "%s%s %s = %s;\n", ind, g.cType(ty), st.Name, g.emitExpr(st.Init, subst))
 	case *ast.AssignStmt:
-		fmt.Fprintf(out, "%s%s %s %s;\n", ind, g.emitExpr(st.Target, subst), st.Op, g.emitExpr(st.Value, subst))
+		if idxEx, ok := st.Target.(*ast.IndexExpr); ok && st.Op == "=" {
+			fmt.Fprintf(out, "%svy_array_set_inline(%s, %s, (int64_t)(intptr_t)(%s));\n",
+				ind, g.emitExpr(idxEx.Array, subst), g.emitExpr(idxEx.Index, subst), g.emitExpr(st.Value, subst))
+		} else {
+			fmt.Fprintf(out, "%s%s %s %s;\n", ind, g.emitExpr(st.Target, subst), st.Op, g.emitExpr(st.Value, subst))
+		}
 	case *ast.ReturnStmt:
 		if st.Value == nil {
 			fmt.Fprintf(out, "%sreturn;\n", ind)
@@ -376,6 +401,13 @@ func (g *CGen) emitStmt(out *strings.Builder, s ast.Stmt, depth int, subst map[s
 		if rng, ok := st.Iterable.(*ast.RangeExpr); ok {
 			startStr := g.emitExpr(rng.Start, subst)
 			endStr := g.emitExpr(rng.End, subst)
+			_, isIntEnd := rng.End.(*ast.IntLit)
+			_, isIdentEnd := rng.End.(*ast.IdentExpr)
+			if !isIntEnd && !isIdentEnd {
+				endVar := g.nextTmp()
+				fmt.Fprintf(out, "%sint64_t %s = %s;\n", ind, endVar, endStr)
+				endStr = endVar
+			}
 			fmt.Fprintf(out, "%sfor (int64_t %s = %s; %s < %s; %s++) {\n", ind, st.VarName, startStr, st.VarName, endStr, st.VarName)
 			g.emitBlock(out, st.Body, depth+1, subst)
 			fmt.Fprintf(out, "%s}\n", ind)
@@ -388,8 +420,8 @@ func (g *CGen) emitStmt(out *strings.Builder, s ast.Stmt, depth int, subst map[s
 				elemCType = g.cType(at.Elem)
 			}
 			fmt.Fprintf(out, "%svy_array_t* %s = %s;\n", ind, arrVar, g.emitExpr(st.Iterable, subst))
-			fmt.Fprintf(out, "%sfor (int64_t %s = 0; %s < vy_array_len(%s); %s++) {\n", ind, idxVar, idxVar, arrVar, idxVar)
-			fmt.Fprintf(out, "%s    %s %s = (%s)(intptr_t)vy_array_get(%s, %s);\n", ind, elemCType, st.VarName, elemCType, arrVar, idxVar)
+			fmt.Fprintf(out, "%sfor (int64_t %s = 0; %s < vy_array_len_inline(%s); %s++) {\n", ind, idxVar, idxVar, arrVar, idxVar)
+			fmt.Fprintf(out, "%s    %s %s = (%s)(intptr_t)vy_array_get_unchecked(%s, %s);\n", ind, elemCType, st.VarName, elemCType, arrVar, idxVar)
 			g.emitBlock(out, st.Body, depth+1, subst)
 			fmt.Fprintf(out, "%s}\n", ind)
 		}
@@ -447,7 +479,7 @@ func (g *CGen) emitExpr(e ast.Expr, subst map[string]sema.Type) string {
 	case *ast.FloatLit:
 		return fmt.Sprintf("((double)%g)", ex.Value)
 	case *ast.StringLit:
-		return fmt.Sprintf("vy_str_from_cstr(\"%s\")", escapeCString(ex.Value))
+		return g.internStringLit(ex.Value)
 	case *ast.CharLit:
 		return fmt.Sprintf("((char)%d)", ex.Value)
 	case *ast.BoolLit:
@@ -499,13 +531,13 @@ func (g *CGen) emitExpr(e ast.Expr, subst map[string]sema.Type) string {
 	case *ast.IndexExpr:
 		arrTy := g.checker.ExprTypes[ex.Array]
 		if arrTy != nil && arrTy.Equals(sema.TyString) {
-			return fmt.Sprintf("vy_str_char_at(%s, %s)", g.emitExpr(ex.Array, subst), g.emitExpr(ex.Index, subst))
+			return fmt.Sprintf("vy_str_char_at_inline(%s, %s)", g.emitExpr(ex.Array, subst), g.emitExpr(ex.Index, subst))
 		}
 		elemCType := "int64_t"
 		if at, ok := arrTy.(*sema.ArrayType); ok {
 			elemCType = g.cType(at.Elem)
 		}
-		return fmt.Sprintf("((%s)(intptr_t)vy_array_get(%s, %s))", elemCType, g.emitExpr(ex.Array, subst), g.emitExpr(ex.Index, subst))
+		return fmt.Sprintf("((%s)(intptr_t)vy_array_get_inline(%s, %s))", elemCType, g.emitExpr(ex.Array, subst), g.emitExpr(ex.Index, subst))
 	case *ast.MemberExpr:
 		objTy := g.checker.ExprTypes[ex.Object]
 		if et, ok := objTy.(*sema.EnumType); ok {
@@ -560,7 +592,7 @@ func (g *CGen) emitCallExpr(ex *ast.CallExpr, subst map[string]sema.Type) string
 		mem := ex.Callee.(*ast.MemberExpr)
 		objStr := g.emitExpr(mem.Object, subst)
 		if info.TargetName == "len" {
-			return fmt.Sprintf("vy_array_len(%s)", objStr)
+			return fmt.Sprintf("vy_array_len_inline(%s)", objStr)
 		}
 		if info.TargetName == "push" && len(ex.Args) == 1 {
 			return fmt.Sprintf("vy_array_push(%s, (int64_t)(intptr_t)(%s))", objStr, g.emitExpr(ex.Args[0], subst))
@@ -568,7 +600,7 @@ func (g *CGen) emitCallExpr(ex *ast.CallExpr, subst map[string]sema.Type) string
 	case sema.CallStringMethod:
 		mem := ex.Callee.(*ast.MemberExpr)
 		if info.TargetName == "len" {
-			return fmt.Sprintf("vy_str_len(%s)", g.emitExpr(mem.Object, subst))
+			return fmt.Sprintf("vy_str_len_inline(%s)", g.emitExpr(mem.Object, subst))
 		}
 	case sema.CallNormal:
 		fnItem, isUserFn := g.fnDecls[info.TargetName]
@@ -632,9 +664,9 @@ func (g *CGen) emitBuiltinCall(name string, args []ast.Expr, subst map[string]se
 	case "len":
 		argTy := substituteType(g.checker.ExprTypes[args[0]], subst)
 		if argTy != nil && argTy.Equals(sema.TyString) {
-			return fmt.Sprintf("vy_str_len(%s)", g.emitExpr(args[0], subst))
+			return fmt.Sprintf("vy_str_len_inline(%s)", g.emitExpr(args[0], subst))
 		}
-		return fmt.Sprintf("vy_array_len(%s)", g.emitExpr(args[0], subst))
+		return fmt.Sprintf("vy_array_len_inline(%s)", g.emitExpr(args[0], subst))
 	case "cstr":
 		return fmt.Sprintf("((void*)vy_str_cstr(%s))", g.emitExpr(args[0], subst))
 	case "to_string":
@@ -652,6 +684,17 @@ func (g *CGen) emitBuiltinCall(name string, args []ast.Expr, subst map[string]se
 		return fmt.Sprintf("vy_int_to_str((int64_t)%s)", argStr)
 	}
 	return "0"
+}
+
+func (g *CGen) internStringLit(val string) string {
+	if sym, ok := g.strLits[val]; ok {
+		return "(&" + sym + ")"
+	}
+	sym := fmt.Sprintf("_vy_str_%d", g.strCount)
+	g.strCount++
+	g.strLits[val] = sym
+	fmt.Fprintf(&g.strDecls, "static vy_string_t %s = { %d, \"%s\" };\n", sym, len(val), escapeCString(val))
+	return "(&" + sym + ")"
 }
 
 func escapeCString(s string) string {

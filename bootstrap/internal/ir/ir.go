@@ -30,6 +30,7 @@ type FuncItem struct {
 	ReturnType sema.Type
 	Body       *ast.BlockStmt
 	IsGeneric  bool
+	IsInline   bool
 	TypeParams []string
 }
 

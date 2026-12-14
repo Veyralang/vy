@@ -1,0 +1,191 @@
+{
+  "system": {
+    "os": "Linux-6.8.0-48-generic-x86_64-with-glibc2.39",
+    "arch": "x86_64",
+    "python": "3.12.3",
+    "cpu": "AMD EPYC-Rome Processor",
+    "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+    "g++": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+    "go": "go version go1.22.2 linux/amd64",
+    "veyra": "veyra 0.1.0 (Veyra Bootstrap Compiler)"
+  },
+  "veyra_opt": "-O3",
+  "benchmarks": {
+    "int_sum": {
+      "veyra": {
+        "min_ms": 33.267,
+        "median_ms": 33.953,
+        "max_ms": 36.753,
+        "runs": 5,
+        "compile_ms": 447.38,
+        "binary_bytes": 42016
+      },
+      "c": {
+        "min_ms": 34.441,
+        "median_ms": 35.007,
+        "max_ms": 43.108,
+        "runs": 5,
+        "compile_ms": 61.22,
+        "binary_bytes": 16016
+      },
+      "cpp": {
+        "min_ms": 34.105,
+        "median_ms": 34.435,
+        "max_ms": 35.656,
+        "runs": 5,
+        "compile_ms": 425.54,
+        "binary_bytes": 16272
+      },
+      "go": {
+        "min_ms": 35.844,
+        "median_ms": 36.854,
+        "max_ms": 38.477,
+        "runs": 5,
+        "compile_ms": 201.96,
+        "binary_bytes": 1905634
+      },
+      "python": {
+        "min_ms": 5542.22,
+        "median_ms": 5596.125,
+        "max_ms": 5727.07,
+        "runs": 5,
+        "compile_ms": 0.0,
+        "binary_bytes": 197
+      }
+    },
+    "recursion": {
+      "veyra": {
+        "min_ms": 93.805,
+        "median_ms": 95.083,
+        "max_ms": 98.409,
+        "runs": 5,
+        "compile_ms": 477.7,
+        "binary_bytes": 42048
+      },
+      "c": {
+        "min_ms": 92.655,
+        "median_ms": 93.483,
+        "max_ms": 122.409,
+        "runs": 5,
+        "compile_ms": 99.47,
+        "binary_bytes": 16048
+      },
+      "cpp": {
+        "min_ms": 92.687,
+        "median_ms": 94.858,
+        "max_ms": 96.688,
+        "runs": 5,
+        "compile_ms": 409.67,
+        "binary_bytes": 16304
+      },
+      "go": {
+        "min_ms": 249.638,
+        "median_ms": 254.719,
+        "max_ms": 263.823,
+        "runs": 5,
+        "compile_ms": 216.72,
+        "binary_bytes": 1905699
+      },
+      "python": {
+        "min_ms": 7170.926,
+        "median_ms": 7251.499,
+        "max_ms": 7604.456,
+        "runs": 5,
+        "compile_ms": 0.0,
+        "binary_bytes": 215
+      }
+    },
+    "array_sum": {
+      "veyra": {
+        "min_ms": 20.736,
+        "median_ms": 21.193,
+        "max_ms": 23.71,
+        "runs": 5,
+        "compile_ms": 445.72,
+        "binary_bytes": 42016
+      },
+      "c": {
+        "min_ms": 23.792,
+        "median_ms": 25.834,
+        "max_ms": 33.179,
+        "runs": 5,
+        "compile_ms": 131.7,
+        "binary_bytes": 16104
+      },
+      "cpp": {
+        "min_ms": 25.446,
+        "median_ms": 26.552,
+        "max_ms": 28.459,
+        "runs": 5,
+        "compile_ms": 1081.55,
+        "binary_bytes": 16896
+      }
+    },
+    "sorting": {
+      "veyra": {
+        "min_ms": 23.905,
+        "median_ms": 27.208,
+        "max_ms": 30.939,
+        "runs": 5,
+        "compile_ms": 1023.92,
+        "binary_bytes": 42104
+      },
+      "c": {
+        "min_ms": 10.85,
+        "median_ms": 21.214,
+        "max_ms": 22.822,
+        "runs": 5,
+        "compile_ms": 168.94,
+        "binary_bytes": 16136
+      }
+    },
+    "string_proc": {
+      "veyra": {
+        "min_ms": 13.601,
+        "median_ms": 13.884,
+        "max_ms": 14.395,
+        "runs": 5,
+        "compile_ms": 428.96,
+        "binary_bytes": 42168
+      }
+    },
+    "json_parse": {
+      "veyra": {
+        "min_ms": 38.578,
+        "median_ms": 40.581,
+        "max_ms": 42.364,
+        "runs": 5,
+        "compile_ms": 413.14,
+        "binary_bytes": 42216
+      }
+    },
+    "file_io": {
+      "veyra": {
+        "min_ms": 9.761,
+        "median_ms": 10.389,
+        "max_ms": 15.983,
+        "runs": 5,
+        "compile_ms": 423.12,
+        "binary_bytes": 42112
+      }
+    },
+    "startup": {
+      "veyra": {
+        "min_ms": 0.936,
+        "median_ms": 0.972,
+        "max_ms": 1.198,
+        "runs": 10,
+        "compile_ms": 409.44,
+        "binary_bytes": 42064
+      },
+      "c": {
+        "min_ms": 0.762,
+        "median_ms": 0.835,
+        "max_ms": 0.93,
+        "runs": 10,
+        "compile_ms": 50.25,
+        "binary_bytes": 15968
+      }
+    }
+  }
+}

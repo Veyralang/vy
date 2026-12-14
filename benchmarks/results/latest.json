@@ -1,0 +1,95 @@
+{
+  "system": {
+    "os": "Linux-6.8.0-48-generic-x86_64-with-glibc2.39",
+    "arch": "x86_64",
+    "python": "3.12.3",
+    "cpu": "AMD EPYC-Rome Processor",
+    "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+    "g++": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+    "go": "go version go1.22.2 linux/amd64",
+    "veyra": "veyra 0.1.0 (Veyra Bootstrap Compiler)"
+  },
+  "veyra_opt": "-O3",
+  "benchmarks": {
+    "int_sum": {
+      "veyra": {
+        "min_ms": 4.403,
+        "median_ms": 5.02,
+        "max_ms": 5.638,
+        "runs": 2,
+        "compile_ms": 444.37,
+        "binary_bytes": 42016
+      }
+    },
+    "recursion": {
+      "veyra": {
+        "min_ms": 96.297,
+        "median_ms": 97.054,
+        "max_ms": 97.812,
+        "runs": 2,
+        "compile_ms": 479.71,
+        "binary_bytes": 42048
+      }
+    },
+    "array_sum": {
+      "veyra": {
+        "min_ms": 21.253,
+        "median_ms": 22.296,
+        "max_ms": 23.339,
+        "runs": 2,
+        "compile_ms": 456.03,
+        "binary_bytes": 42016
+      }
+    },
+    "sorting": {
+      "veyra": {
+        "min_ms": 13.395,
+        "median_ms": 13.611,
+        "max_ms": 13.828,
+        "runs": 2,
+        "compile_ms": 457.67,
+        "binary_bytes": 42104
+      }
+    },
+    "string_proc": {
+      "veyra": {
+        "min_ms": 13.882,
+        "median_ms": 14.048,
+        "max_ms": 14.214,
+        "runs": 2,
+        "compile_ms": 422.29,
+        "binary_bytes": 42168
+      }
+    },
+    "json_parse": {
+      "veyra": {
+        "min_ms": 38.605,
+        "median_ms": 39.469,
+        "max_ms": 40.333,
+        "runs": 2,
+        "compile_ms": 478.17,
+        "binary_bytes": 42216
+      }
+    },
+    "file_io": {
+      "veyra": {
+        "min_ms": 12.007,
+        "median_ms": 12.753,
+        "max_ms": 13.499,
+        "runs": 2,
+        "compile_ms": 426.83,
+        "binary_bytes": 42112
+      }
+    },
+    "startup": {
+      "veyra": {
+        "min_ms": 0.948,
+        "median_ms": 1.003,
+        "max_ms": 1.058,
+        "runs": 2,
+        "compile_ms": 428.31,
+        "binary_bytes": 42064
+      }
+    }
+  }
+}

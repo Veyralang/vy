@@ -55,3 +55,36 @@ fn main() -> Int {
 		t.Fatalf("expected '*' on right of '+', got %q", mul.Op)
 	}
 }
+
+func TestParserFnReturnSyntax(t *testing.T) {
+	// Valid: fn main() { ... }
+	{
+		src := "fn main() {\n    println(\"ok\")\n}"
+		bag := &diag.Bag{}
+		toks := lexer.New("valid.vy", src, bag).Tokenize()
+		_ = New("valid.vy", toks, bag).ParseProgram()
+		if bag.HasErrors() {
+			t.Fatalf("expected fn main() { ... } to parse without errors, got %+v", bag.Items)
+		}
+	}
+	// Valid: fn main() -> Void { ... }
+	{
+		src := "fn main() -> Void {\n    println(\"ok\")\n}"
+		bag := &diag.Bag{}
+		toks := lexer.New("valid_arrow.vy", src, bag).Tokenize()
+		_ = New("valid_arrow.vy", toks, bag).ParseProgram()
+		if bag.HasErrors() {
+			t.Fatalf("expected fn main() -> Void { ... } to parse without errors, got %+v", bag.Items)
+		}
+	}
+	// Invalid per spec: fn main() void { ... }
+	{
+		src := "fn main() void {\n    println(\"bad\")\n}"
+		bag := &diag.Bag{}
+		toks := lexer.New("invalid.vy", src, bag).Tokenize()
+		_ = New("invalid.vy", toks, bag).ParseProgram()
+		if !bag.HasErrors() {
+			t.Fatalf("expected fn main() void { ... } to be rejected")
+		}
+	}
+}

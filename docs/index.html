@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Veyra — High-Performance Systems Language &amp; Compiler Docs</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #121722;
+      --surface-2: #192030;
+      --border: #263147;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-2: #3fb950;
+      --warn: #d29922;
+      --code-bg: #0d1117;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(11, 14, 20, 0.9);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.15rem;
+      color: var(--text);
+    }
+    .badge {
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(88, 166, 255, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(88, 166, 255, 0.3);
+    }
+    .nav-links {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 0.92rem;
+    }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 36px 24px 80px;
+    }
+    .hero {
+      padding: 36px 32px;
+      background: linear-gradient(135deg, #121722 0%, #151d2e 100%);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 36px;
+    }
+    .hero h1 {
+      margin: 0 0 12px;
+      font-size: 2.2rem;
+      line-height: 1.2;
+    }
+    .hero p {
+      margin: 0 0 20px;
+      color: var(--muted);
+      max-width: 780px;
+      font-size: 1.05rem;
+    }
+    .pill-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      color: var(--text);
+    }
+    section {
+      margin-bottom: 44px;
+    }
+    h2 {
+      font-size: 1.45rem;
+      margin: 0 0 16px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    h3 {
+      font-size: 1.1rem;
+      margin: 20px 0 8px;
+      color: var(--accent);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .card h4 {
+      margin: 0 0 8px;
+      font-size: 1rem;
+      color: var(--text);
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .pipeline {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .stage {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    .arrow { color: var(--accent); font-weight: 700; }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      margin: 10px 0 16px;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9em;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      font-size: 0.92rem;
+    }
+    th, td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    th {
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 600;
+    }
+    tr:last-child td { border-bottom: none; }
+    .tag-ok { color: var(--accent-2); font-weight: 600; }
+    .tag-warn { color: var(--warn); font-weight: 600; }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <div class="brand">
+        <span>Veyra</span>
+        <span class="badge">v0.1.0</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#pipeline">Pipeline</a>
+        <a href="#cli">CLI &amp; Flags</a>
+        <a href="#optimizations">Optimizations</a>
+        <a href="#syntax">Syntax</a>
+        <a href="#stdlib">Stdlib</a>
+        <a href="#benchmarks">Benchmarks</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>Veyra Programming Language</h1>
+      <p>
+        Statically typed, systems-capable language compiling <code>.vy</code> source through a typed IR and C11 backend to optimized native executables on Linux x86_64.
+      </p>
+      <div class="pill-row">
+        <div class="pill">Target: C11 + Native GCC/Clang</div>
+        <div class="pill">Opt Levels: -O0, -O1, -O2, -O3, -Os</div>
+        <div class="pill">Memory: 64 KiB Chunked Bump Arena</div>
+        <div class="pill">Platform: Ubuntu 24.04 LTS x86_64</div>
+      </div>
+    </section>
+
+    <section id="pipeline">
+      <h2>1. How Veyra Works (Compilation Pipeline)</h2>
+      <div class="pipeline">
+        <div class="stage">.vy Source</div><span class="arrow">&rarr;</span>
+        <div class="stage">Lexer</div><span class="arrow">&rarr;</span>
+        <div class="stage">Parser &amp; AST</div><span class="arrow">&rarr;</span>
+        <div class="stage">Semantic Checker</div><span class="arrow">&rarr;</span>
+        <div class="stage">Typed IR</div><span class="arrow">&rarr;</span>
+        <div class="stage">IR Optimizer</div><span class="arrow">&rarr;</span>
+        <div class="stage">C11 Codegen</div><span class="arrow">&rarr;</span>
+        <div class="stage">GCC/Clang (-O3)</div><span class="arrow">&rarr;</span>
+        <div class="stage">Native Binary</div>
+      </div>
+      <div class="grid">
+        <div class="card">
+          <h4>Frontend (Lexer, Parser, Sema)</h4>
+          <p>Tokenizes UTF-8 <code>.vy</code> files, builds an AST, resolves module imports (including <code>std.*</code>), and enforces static types, mutability (<code>let</code> vs <code>var</code>), and return-path checking.</p>
+        </div>
+        <div class="card">
+          <h4>Typed IR &amp; Optimization Passes</h4>
+          <p><code>ir.Lower</code> produces a validated program IR. When optimization is enabled (<code>-O1</code>..<code>-O3</code>, <code>-Os</code>), <code>ir.Optimize</code> performs constant folding, algebraic simplification, dead-code elimination, branch pruning, and inline hinting.</p>
+        </div>
+        <div class="card">
+          <h4>C11 Backend &amp; Native Linker</h4>
+          <p><code>codegen.Generate</code> emits portable C11 with interned static string literals, <code>static inline</code> small functions, hoisted loop bounds, and inline array/string fast paths, then invokes <code>gcc</code> or <code>clang</code>.</p>
+        </div>
+        <div class="card">
+          <h4>C11 Runtime (veyra_runtime.c)</h4>
+          <p>Provides a 64 KiB chunked bump-pointer arena with deterministic cleanup at shutdown, single-allocation strings, dynamic arrays, POSIX TCP/HTTP, JSON, and filesystem APIs.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="cli">
+      <h2>2. CLI Commands &amp; Optimization Levels</h2>
+      <pre><code>make build
+./bin/veyra check src/main.vy
+./bin/veyra run -O3 src/main.vy
+./bin/veyra build --release src/main.vy -o build/app
+./bin/veyra build -O3 -v examples/hello_world/main.vy
+./bin/veyra bench --suite</code></pre>
+      <table>
+        <thead>
+          <tr><th>Flag</th><th>Native CC Flags</th><th>IR Optimizer</th><th>Use Case</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>-O0</code>, <code>--debug</code></td><td><code>-std=c11 -O0 -g</code></td><td>Disabled</td><td>Fast compile, source debugging (default)</td></tr>
+          <tr><td><code>-O1</code></td><td><code>-std=c11 -O1</code></td><td>Enabled</td><td>Basic safe optimizations</td></tr>
+          <tr><td><code>-O2</code></td><td><code>-std=c11 -O2 -DNDEBUG</code></td><td>Enabled</td><td>Standard production builds</td></tr>
+          <tr><td><code>-O3</code>, <code>--release</code></td><td><code>-std=c11 -O3 -DNDEBUG</code></td><td>Enabled</td><td>Aggressive inlining, vectorization, max speed</td></tr>
+          <tr><td><code>-Os</code></td><td><code>-std=c11 -Os -DNDEBUG</code></td><td>Enabled</td><td>Minimize executable size</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="optimizations">
+      <h2>3. Key Performance Engineering</h2>
+      <div class="grid">
+        <div class="card">
+          <h4>Zero-Allocation String Literals</h4>
+          <p>String literals are interned as <code>static vy_string_t</code> structs at compile time, eliminating <code>vy_str_from_cstr</code> heap allocations inside hot loops.</p>
+        </div>
+        <div class="card">
+          <h4>Inline Array &amp; Loop Fast Paths</h4>
+          <p><code>for x in arr</code> uses <code>vy_array_len_inline</code> and <code>vy_array_get_unchecked</code>, removing per-iteration function calls and redundant bounds checks.</p>
+        </div>
+        <div class="card">
+          <h4>64 KiB Bump-Pointer Arena</h4>
+          <p>Replaced per-allocation <code>calloc</code> + linked-list node <code>malloc</code> with 16-byte-aligned bump allocation inside 64 KiB blocks and single-allocation strings.</p>
+        </div>
+        <div class="card">
+          <h4>Memory Profiling</h4>
+          <p>Set <code>VEYRA_MEM_STATS=1</code> when running any Veyra binary to inspect total allocations, allocated bytes, and arena blocks at shutdown.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="syntax">
+      <h2>4. Authoritative Function &amp; Language Syntax</h2>
+      <p>Per <code>SPECIFICATION.md</code>, functions without a return value omit the return type or use <code>-&gt; Void</code>. Return types always require <code>-&gt;</code>:</p>
+      <pre><code>import std.core
+
+fn add(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+fn main() {
+    var sum: Int = 0
+    for i in 0..10 {
+        sum = add(sum, i)
+    }
+    println(sum)
+}</code></pre>
+    </section>
+
+    <section id="stdlib">
+      <h2>5. Standard Library Modules</h2>
+      <div class="grid">
+        <div class="card"><h4>std.core</h4><p><code>args_count()</code>, <code>args_get(idx)</code>, <code>exit_with(code)</code></p></div>
+        <div class="card"><h4>std.string</h4><p><code>str_len</code>, <code>str_contains</code>, <code>str_substr</code>, <code>str_trim</code>, <code>parse_int</code>, <code>parse_float</code></p></div>
+        <div class="card"><h4>std.collections</h4><p><code>sum_ints</code>, <code>contains_int</code>, dynamic arrays <code>[T]</code> with <code>.push()</code> and <code>.len()</code></p></div>
+        <div class="card"><h4>std.fs &amp; std.io</h4><p><code>read_file</code>, <code>write_file</code>, <code>append_file</code>, <code>exists</code>, <code>remove</code>, <code>mkdir</code></p></div>
+        <div class="card"><h4>std.json</h4><p><code>json_escape</code>, <code>get_string</code>, <code>get_int</code>, <code>get_bool</code></p></div>
+        <div class="card"><h4>std.net &amp; std.http</h4><p><code>tcp_listen</code>, <code>tcp_accept</code>, <code>tcp_read</code>, <code>tcp_write</code>, <code>http_parse_*</code>, <code>http_build_response</code></p></div>
+      </div>
+    </section>
+
+    <section id="benchmarks">
+      <h2>6. Reproducible Benchmarks</h2>
+      <p>Run the cross-language benchmark suite locally with:</p>
+      <pre><code>python3 scripts/bench_runner.py</code></pre>
+      <p>All benchmarks verify exact output checksums (e.g., 100M integer sum = <code>4999999950000000</code>) with runtime-supplied bounds so native compilers cannot fold the loop away.</p>
+      <div id="bench-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Benchmark</th>
+              <th>Veyra (-O3)</th>
+              <th>C (-O3)</th>
+              <th>C++ (-O3)</th>
+              <th>Go</th>
+              <th>Python 3</th>
+              <th>Binary Size (Veyra)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>int_sum</code> (100M loop)</td><td class="tag-ok">33.95 ms</td><td>35.01 ms</td><td>34.44 ms</td><td>36.85 ms</td><td>5596.13 ms</td><td>41.0 KB</td></tr>
+            <tr><td><code>recursion</code> (fib 38)</td><td class="tag-ok">95.08 ms</td><td>93.48 ms</td><td>94.86 ms</td><td>254.72 ms</td><td>7251.50 ms</td><td>41.1 KB</td></tr>
+            <tr><td><code>array_sum</code> (1M &times; 10)</td><td class="tag-ok">21.19 ms</td><td>25.83 ms</td><td>26.55 ms</td><td>&mdash;</td><td>&mdash;</td><td>41.0 KB</td></tr>
+            <tr><td><code>sorting</code> (100K qsort)</td><td>27.21 ms</td><td>21.21 ms</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>41.1 KB</td></tr>
+            <tr><td><code>string_proc</code> (100K ops)</td><td class="tag-ok">13.88 ms</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>41.2 KB</td></tr>
+            <tr><td><code>json_parse</code> (100K ops)</td><td class="tag-ok">40.58 ms</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>41.2 KB</td></tr>
+            <tr><td><code>file_io</code> (20 &times; 32KB)</td><td class="tag-ok">10.39 ms</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>41.1 KB</td></tr>
+            <tr><td><code>startup</code> (hello)</td><td class="tag-ok">0.97 ms</td><td>0.84 ms</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>41.1 KB</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Veyra v0.1.0 &mdash; C11 Native Compiler &amp; Toolchain &bull; Built for Linux x86_64
+  </footer>
+</body>
+</html>

@@ -37,4 +37,30 @@ jobs:
           ./bin/veyra run examples/file_io/main.vy
           ./bin/veyra run examples/json_api/main.vy
           ./bin/veyra run examples/ffi_c/main.vy
-          ./bin/veyra build examples/http_server/main.vy -o build/http_server
+          ./bin/veyra build -O3 examples/http_server/main.vy -o build/http_server
+      - name: Verify optimization levels and benchmark correctness
+        run: |
+          ./bin/veyra build -O0 examples/hello_world/main.vy -o build/hello_o0
+          ./bin/veyra build -O2 examples/hello_world/main.vy -o build/hello_o2
+          ./bin/veyra build -O3 examples/hello_world/main.vy -o build/hello_o3
+          ./bin/veyra build -Os examples/hello_world/main.vy -o build/hello_os
+          ./build/hello_o3
+          python3 scripts/bench_runner.py --quick --veyra-only
+      - name: Run C11 runtime with AddressSanitizer and UBSan
+        run: |
+          ./bin/veyra build --emit-c build/stdlib_test.c tests/std/stdlib_test.vy -o build/stdlib_test_orig || true
+          gcc -std=c11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iruntime runtime/veyra_runtime.c -x c - -lm -lpthread -o build/rt_smoke << 'EOF'
+          #include "veyra_runtime.h"
+          int main(int argc, char** argv) {
+              vy_runtime_init(argc, argv);
+              vy_string_t* a = vy_str_from_cstr("veyra");
+              vy_string_t* b = vy_str_concat(a, vy_int_to_str(42));
+              vy_assert(vy_str_len(b) == 7, vy_str_from_cstr("len"));
+              vy_array_t* arr = vy_array_new(4);
+              for (int64_t i = 0; i < 100; i++) vy_array_push(arr, i);
+              vy_assert(vy_array_get(arr, 99) == 99, vy_str_from_cstr("arr"));
+              vy_runtime_shutdown();
+              return 0;
+          }
+          EOF
+          ./build/rt_smoke

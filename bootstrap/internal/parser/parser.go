@@ -226,6 +226,13 @@ func (p *Parser) parseFnDecl(pub, isAsync bool, doc string) *ast.FnDecl {
 	var retType ast.TypeExpr
 	if p.match(lexer.TokArrow) {
 		retType = p.parseType()
+	} else if p.peek().Kind == lexer.TokIdent {
+		tok := p.peek()
+		if p.diags != nil {
+			p.diags.AddError("E0100", tok.Span, fmt.Sprintf("expected '{' or '-> <ReturnType>' (got %s %q); return types in Veyra require '->' (e.g. 'fn %s() -> %s' or 'fn %s()')", tok.Kind, tok.Lexeme, nameTok.Lexeme, tok.Lexeme, nameTok.Lexeme))
+		}
+		p.synchronize()
+		return nil
 	}
 	body := p.parseBlock()
 	return &ast.FnDecl{

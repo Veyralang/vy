@@ -24,6 +24,8 @@ typedef struct vy_array {
 void vy_runtime_init(int argc, char** argv);
 void vy_runtime_shutdown(void);
 void* vy_alloc(size_t size);
+int64_t vy_mem_total_allocs(void);
+int64_t vy_mem_total_bytes(void);
 
 /* CLI Args */
 int64_t vy_args_count(void);
@@ -66,6 +68,41 @@ void vy_eprint_str(vy_string_t* s);
 vy_string_t* vy_io_read_line(void);
 void vy_assert(bool cond, vy_string_t* msg);
 void vy_panic(vy_string_t* msg);
+
+/* Inline Fast-Path Helpers (C11) */
+static inline int64_t vy_str_len_inline(const vy_string_t* s) {
+    return s ? s->len : 0;
+}
+
+static inline char vy_str_char_at_inline(const vy_string_t* s, int64_t idx) {
+    if (!s || idx < 0 || idx >= s->len) {
+        return vy_str_char_at((vy_string_t*)s, idx);
+    }
+    return s->data[idx];
+}
+
+static inline int64_t vy_array_len_inline(const vy_array_t* arr) {
+    return arr ? arr->len : 0;
+}
+
+static inline int64_t vy_array_get_unchecked(const vy_array_t* arr, int64_t idx) {
+    return arr->items[idx];
+}
+
+static inline int64_t vy_array_get_inline(const vy_array_t* arr, int64_t idx) {
+    if (!arr || idx < 0 || idx >= arr->len) {
+        return vy_array_get((vy_array_t*)arr, idx);
+    }
+    return arr->items[idx];
+}
+
+static inline void vy_array_set_inline(vy_array_t* arr, int64_t idx, int64_t val) {
+    if (!arr || idx < 0 || idx >= arr->len) {
+        vy_array_set(arr, idx, val);
+        return;
+    }
+    arr->items[idx] = val;
+}
 
 /* Filesystem */
 vy_string_t* vy_fs_read_file(vy_string_t* path);

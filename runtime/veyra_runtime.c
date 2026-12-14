@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <math.h>
 #include <netdb.h>
+#include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,46 +16,121 @@
 #include <time.h>
 #include <unistd.h>
 
-/* --- Tracked Heap Arena for Runtime Lifecycle --- */
+/* --- Chunked Bump Arena + Large Allocation Tracker --- */
+#define VY_ARENA_BLOCK_SIZE (64u * 1024u)
+#define VY_ARENA_LARGE_THRESHOLD (32u * 1024u)
+
+typedef struct vy_arena_block {
+    struct vy_arena_block* next;
+    size_t used;
+    size_t cap;
+    alignas(16) unsigned char data[];
+} vy_arena_block_t;
+
 typedef struct vy_alloc_node {
     void* ptr;
     struct vy_alloc_node* next;
 } vy_alloc_node_t;
 
-static vy_alloc_node_t* g_allocs = NULL;
+static vy_arena_block_t* g_arena = NULL;
+static vy_alloc_node_t* g_large_allocs = NULL;
+static int64_t g_total_allocs = 0;
+static int64_t g_total_bytes = 0;
+static int64_t g_arena_blocks = 0;
 static int g_argc = 0;
 static char** g_argv = NULL;
+
+static void vy_oom(void) {
+    fprintf(stderr, "veyra runtime panic: out of memory\n");
+    exit(1);
+}
 
 void vy_runtime_init(int argc, char** argv) {
     g_argc = argc;
     g_argv = argv;
-    g_allocs = NULL;
+    g_arena = NULL;
+    g_large_allocs = NULL;
+    g_total_allocs = 0;
+    g_total_bytes = 0;
+    g_arena_blocks = 0;
 }
 
 void vy_runtime_shutdown(void) {
-    vy_alloc_node_t* cur = g_allocs;
+    const char* mem_stats = getenv("VEYRA_MEM_STATS");
+    if (mem_stats && mem_stats[0] == '1') {
+        fprintf(stderr, "[veyra mem] allocs=%lld bytes=%lld blocks=%lld\n",
+            (long long)g_total_allocs, (long long)g_total_bytes, (long long)g_arena_blocks);
+    }
+    vy_arena_block_t* blk = g_arena;
+    while (blk) {
+        vy_arena_block_t* next = blk->next;
+        free(blk);
+        blk = next;
+    }
+    g_arena = NULL;
+
+    vy_alloc_node_t* cur = g_large_allocs;
     while (cur) {
         vy_alloc_node_t* next = cur->next;
         free(cur->ptr);
         free(cur);
         cur = next;
     }
-    g_allocs = NULL;
+    g_large_allocs = NULL;
+}
+
+static void* vy_alloc_uninit(size_t size) {
+    if (size == 0) size = 1;
+    if (size > SIZE_MAX - 15) vy_oom();
+    size_t aligned = (size + 15u) & ~(size_t)15u;
+
+    g_total_allocs++;
+    g_total_bytes += (int64_t)aligned;
+
+    if (aligned <= VY_ARENA_LARGE_THRESHOLD) {
+        if (g_arena && g_arena->used + aligned <= g_arena->cap) {
+            void* p = g_arena->data + g_arena->used;
+            g_arena->used += aligned;
+            return p;
+        }
+        size_t cap = VY_ARENA_BLOCK_SIZE;
+        if (cap > SIZE_MAX - sizeof(vy_arena_block_t)) vy_oom();
+        vy_arena_block_t* blk = (vy_arena_block_t*)malloc(sizeof(vy_arena_block_t) + cap);
+        if (!blk) vy_oom();
+        blk->next = g_arena;
+        blk->used = aligned;
+        blk->cap = cap;
+        g_arena = blk;
+        g_arena_blocks++;
+        return blk->data;
+    }
+
+    void* p = malloc(aligned);
+    if (!p) vy_oom();
+    vy_alloc_node_t* node = (vy_alloc_node_t*)malloc(sizeof(vy_alloc_node_t));
+    if (!node) {
+        free(p);
+        vy_oom();
+    }
+    node->ptr = p;
+    node->next = g_large_allocs;
+    g_large_allocs = node;
+    return p;
 }
 
 void* vy_alloc(size_t size) {
-    void* p = calloc(1, size == 0 ? 1 : size);
-    if (!p) {
-        fprintf(stderr, "veyra runtime panic: out of memory\n");
-        exit(1);
-    }
-    vy_alloc_node_t* node = (vy_alloc_node_t*)malloc(sizeof(vy_alloc_node_t));
-    if (node) {
-        node->ptr = p;
-        node->next = g_allocs;
-        g_allocs = node;
-    }
+    if (size == 0) size = 1;
+    void* p = vy_alloc_uninit(size);
+    memset(p, 0, size);
     return p;
+}
+
+int64_t vy_mem_total_allocs(void) {
+    return g_total_allocs;
+}
+
+int64_t vy_mem_total_bytes(void) {
+    return g_total_bytes;
 }
 
 /* --- CLI Args --- */
@@ -70,14 +146,19 @@ vy_string_t* vy_args_get(int64_t idx) {
 }
 
 /* --- Strings --- */
+static vy_string_t* vy_str_alloc_len(size_t len) {
+    vy_string_t* str = (vy_string_t*)vy_alloc_uninit(sizeof(vy_string_t) + len + 1);
+    str->len = (int64_t)len;
+    str->data = (char*)(str + 1);
+    str->data[len] = '\0';
+    return str;
+}
+
 vy_string_t* vy_str_from_cstr(const char* s) {
     if (!s) s = "";
     size_t len = strlen(s);
-    vy_string_t* str = (vy_string_t*)vy_alloc(sizeof(vy_string_t));
-    str->len = (int64_t)len;
-    str->data = (char*)vy_alloc(len + 1);
-    memcpy(str->data, s, len);
-    str->data[len] = '\0';
+    vy_string_t* str = vy_str_alloc_len(len);
+    if (len > 0) memcpy(str->data, s, len);
     return str;
 }
 
@@ -85,12 +166,9 @@ vy_string_t* vy_str_concat(vy_string_t* a, vy_string_t* b) {
     if (!a) a = vy_str_from_cstr("");
     if (!b) b = vy_str_from_cstr("");
     int64_t total = a->len + b->len;
-    vy_string_t* out = (vy_string_t*)vy_alloc(sizeof(vy_string_t));
-    out->len = total;
-    out->data = (char*)vy_alloc((size_t)total + 1);
-    memcpy(out->data, a->data, (size_t)a->len);
-    memcpy(out->data + a->len, b->data, (size_t)b->len);
-    out->data[total] = '\0';
+    vy_string_t* out = vy_str_alloc_len((size_t)total);
+    if (a->len > 0) memcpy(out->data, a->data, (size_t)a->len);
+    if (b->len > 0) memcpy(out->data + a->len, b->data, (size_t)b->len);
     return out;
 }
 
@@ -114,6 +192,11 @@ char vy_str_char_at(vy_string_t* s, int64_t idx) {
 
 bool vy_str_contains(vy_string_t* haystack, vy_string_t* needle) {
     if (!haystack || !needle) return false;
+    if (needle->len == 0) return true;
+    if (needle->len > haystack->len) return false;
+    if (needle->len == 1) {
+        return memchr(haystack->data, (unsigned char)needle->data[0], (size_t)haystack->len) != NULL;
+    }
     return strstr(haystack->data, needle->data) != NULL;
 }
 
@@ -132,11 +215,8 @@ vy_string_t* vy_str_substr(vy_string_t* s, int64_t start, int64_t len) {
         return vy_str_from_cstr("");
     }
     if (start + len > s->len) len = s->len - start;
-    vy_string_t* out = (vy_string_t*)vy_alloc(sizeof(vy_string_t));
-    out->len = len;
-    out->data = (char*)vy_alloc((size_t)len + 1);
+    vy_string_t* out = vy_str_alloc_len((size_t)len);
     memcpy(out->data, s->data + start, (size_t)len);
-    out->data[len] = '\0';
     return out;
 }
 
@@ -154,9 +234,19 @@ const char* vy_str_cstr(vy_string_t* s) {
 }
 
 vy_string_t* vy_int_to_str(int64_t v) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), "%lld", (long long)v);
-    return vy_str_from_cstr(buf);
+    char buf[32];
+    char* end = buf + sizeof(buf);
+    char* p = end;
+    uint64_t uv = (v < 0) ? (uint64_t)(-(v + 1)) + 1u : (uint64_t)v;
+    do {
+        *--p = (char)('0' + (uv % 10u));
+        uv /= 10u;
+    } while (uv != 0);
+    if (v < 0) *--p = '-';
+    size_t len = (size_t)(end - p);
+    vy_string_t* out = vy_str_alloc_len(len);
+    memcpy(out->data, p, len);
+    return out;
 }
 
 vy_string_t* vy_float_to_str(double v) {
@@ -182,10 +272,10 @@ double vy_str_to_float(vy_string_t* s) {
 /* --- Arrays --- */
 vy_array_t* vy_array_new(int64_t cap) {
     if (cap < 4) cap = 4;
-    vy_array_t* arr = (vy_array_t*)vy_alloc(sizeof(vy_array_t));
+    vy_array_t* arr = (vy_array_t*)vy_alloc_uninit(sizeof(vy_array_t));
     arr->len = 0;
     arr->cap = cap;
-    arr->items = (int64_t*)vy_alloc((size_t)cap * sizeof(int64_t));
+    arr->items = (int64_t*)vy_alloc_uninit((size_t)cap * sizeof(int64_t));
     return arr;
 }
 
@@ -207,8 +297,10 @@ void vy_array_push(vy_array_t* arr, int64_t val) {
     if (arr->len >= arr->cap) {
         int64_t new_cap = arr->cap * 2;
         if (new_cap < 4) new_cap = 4;
-        int64_t* new_items = (int64_t*)vy_alloc((size_t)new_cap * sizeof(int64_t));
-        memcpy(new_items, arr->items, (size_t)arr->len * sizeof(int64_t));
+        int64_t* new_items = (int64_t*)vy_alloc_uninit((size_t)new_cap * sizeof(int64_t));
+        if (arr->len > 0) {
+            memcpy(new_items, arr->items, (size_t)arr->len * sizeof(int64_t));
+        }
         arr->items = new_items;
         arr->cap = new_cap;
     }
@@ -293,9 +385,7 @@ vy_string_t* vy_fs_read_file(vy_string_t* path) {
         fclose(f);
         return vy_str_from_cstr("");
     }
-    vy_string_t* out = (vy_string_t*)vy_alloc(sizeof(vy_string_t));
-    out->len = (int64_t)sz;
-    out->data = (char*)vy_alloc((size_t)sz + 1);
+    vy_string_t* out = vy_str_alloc_len((size_t)sz);
     size_t n = fread(out->data, 1, (size_t)sz, f);
     out->data[n] = '\0';
     out->len = (int64_t)n;
@@ -385,22 +475,23 @@ double vy_math_ceil(double x) { return ceil(x); }
 /* --- JSON helpers --- */
 vy_string_t* vy_json_escape(vy_string_t* s) {
     if (!s) return vy_str_from_cstr("");
-    size_t cap = (size_t)s->len * 2 + 1;
-    char* buf = (char*)vy_alloc(cap);
+    size_t cap = (size_t)s->len * 2;
+    vy_string_t* out = vy_str_alloc_len(cap);
     size_t j = 0;
     for (int64_t i = 0; i < s->len; i++) {
         char c = s->data[i];
         switch (c) {
-            case '"': buf[j++] = '\\'; buf[j++] = '"'; break;
-            case '\\': buf[j++] = '\\'; buf[j++] = '\\'; break;
-            case '\n': buf[j++] = '\\'; buf[j++] = 'n'; break;
-            case '\r': buf[j++] = '\\'; buf[j++] = 'r'; break;
-            case '\t': buf[j++] = '\\'; buf[j++] = 't'; break;
-            default: buf[j++] = c; break;
+            case '"': out->data[j++] = '\\'; out->data[j++] = '"'; break;
+            case '\\': out->data[j++] = '\\'; out->data[j++] = '\\'; break;
+            case '\n': out->data[j++] = '\\'; out->data[j++] = 'n'; break;
+            case '\r': out->data[j++] = '\\'; out->data[j++] = 'r'; break;
+            case '\t': out->data[j++] = '\\'; out->data[j++] = 't'; break;
+            default: out->data[j++] = c; break;
         }
     }
-    buf[j] = '\0';
-    return vy_str_from_cstr(buf);
+    out->data[j] = '\0';
+    out->len = (int64_t)j;
+    return out;
 }
 
 static const char* find_json_value(const char* json, const char* key) {
@@ -427,11 +518,8 @@ vy_string_t* vy_json_get_string(vy_string_t* json, vy_string_t* key) {
         p++;
     }
     int64_t len = (int64_t)(p - start);
-    vy_string_t* out = (vy_string_t*)vy_alloc(sizeof(vy_string_t));
-    out->len = len;
-    out->data = (char*)vy_alloc((size_t)len + 1);
-    memcpy(out->data, start, (size_t)len);
-    out->data[len] = '\0';
+    vy_string_t* out = vy_str_alloc_len((size_t)len);
+    if (len > 0) memcpy(out->data, start, (size_t)len);
     return out;
 }
 
@@ -563,15 +651,19 @@ vy_string_t* vy_http_build_response(int64_t status, vy_string_t* content_type, v
     const char* b = body ? body->data : "";
     int64_t blen = body ? body->len : 0;
     size_t cap = (size_t)blen + 512;
-    char* buf = (char*)vy_alloc(cap);
-    snprintf(buf, cap,
+    vy_string_t* out = vy_str_alloc_len(cap);
+    int n = snprintf(out->data, cap + 1,
         "HTTP/1.1 %lld %s\r\n"
         "Content-Type: %s\r\n"
         "Content-Length: %lld\r\n"
         "Connection: close\r\n"
         "\r\n%s",
         (long long)status, reason, ct, (long long)blen, b);
-    return vy_str_from_cstr(buf);
+    if (n < 0) n = 0;
+    if ((size_t)n > cap) n = (int)cap;
+    out->len = (int64_t)n;
+    out->data[n] = '\0';
+    return out;
 }
 
 vy_string_t* vy_http_get(vy_string_t* url) {

@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/Veyralang/Veyra/bootstrap/internal/codegen"
 	"github.com/Veyralang/Veyra/bootstrap/internal/diag"
@@ -41,6 +43,8 @@ func main() {
 		os.Exit(cmdBuild(args))
 	case "run":
 		os.Exit(cmdRun(args))
+	case "bench":
+		os.Exit(cmdBench(args))
 	case "test":
 		os.Exit(cmdTest(args))
 	case "fmt":
@@ -78,6 +82,7 @@ Commands:
   check [file]     Type-check a .vy file without generating a binary
   build [file]     Compile a .vy file to a native executable
   run [file]       Compile and run a .vy file
+  bench [file]     Run benchmarks (or benchmark a specific .vy file)
   test [paths...]  Discover and run Veyra tests
   fmt [--check]    Format .vy source files
   lint [paths...]  Run static lint checks on .vy source files
@@ -87,6 +92,15 @@ Commands:
   update           Update veyra.lock from veyra.toml
   clean            Remove build artifacts
   doctor           Check toolchain, runtime, and standard library health
+Build Options:
+  -O0, --debug     Debug build with minimal optimization (default)
+  -O1              Basic safe optimizations
+  -O2              Standard production optimizations
+  -O3, --release   Aggressive performance optimizations
+  -Os              Optimize for executable size
+  -o <path>        Output executable path
+  --emit-c <path>  Write generated C11 source to <path>
+  -v, --verbose    Print compiler stages, timings, and native CC command
   --version        Print Veyra version
   --help           Print this help message
 `)
@@ -169,47 +183,203 @@ func compilePipeline(entry string, testMode bool) (*ir.Program, *sema.Checker, m
 	return irProg, checker, loader.Sources, bag, nil
 }
 
-func buildNative(entry, outPath string, release, testMode bool) error {
-	irProg, checker, sources, bag, err := compilePipeline(entry, testMode)
+type buildOptions struct {
+	entry    string
+	outPath  string
+	optLevel string
+	verbose  bool
+	emitC    string
+	testMode bool
+	runArgs  []string
+}
+
+func defaultOptLevel() string {
+	if m, err := tools.ParseManifest("veyra.toml"); err == nil {
+		switch strings.ToLower(m.Optimization) {
+		case "release", "o3":
+			return "O3"
+		case "o2":
+			return "O2"
+		case "o1":
+			return "O1"
+		case "os":
+			return "Os"
+		}
+	}
+	return "O0"
+}
+
+func parseBuildOptions(args []string, allowRunArgs bool) (buildOptions, error) {
+	opts := buildOptions{
+		optLevel: defaultOptLevel(),
+	}
+	var positional []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if allowRunArgs && a == "--" {
+			opts.runArgs = args[i+1:]
+			break
+		}
+		switch a {
+		case "-O0", "--debug":
+			opts.optLevel = "O0"
+		case "-O1":
+			opts.optLevel = "O1"
+		case "-O2":
+			opts.optLevel = "O2"
+		case "-O3", "--release":
+			opts.optLevel = "O3"
+		case "-Os":
+			opts.optLevel = "Os"
+		case "-v", "--verbose":
+			opts.verbose = true
+		case "-o":
+			if i+1 >= len(args) {
+				return opts, fmt.Errorf("option '-o' requires an output path")
+			}
+			opts.outPath = args[i+1]
+			i++
+		case "--emit-c":
+			if i+1 >= len(args) {
+				return opts, fmt.Errorf("option '--emit-c' requires a file path")
+			}
+			opts.emitC = args[i+1]
+			i++
+		default:
+			if strings.HasPrefix(a, "-") {
+				return opts, fmt.Errorf("unknown option %q (run 'veyra --help' for supported options)", a)
+			}
+			positional = append(positional, a)
+		}
+	}
+	if len(positional) > 0 {
+		opts.entry = positional[0]
+		if allowRunArgs && len(positional) > 1 {
+			opts.runArgs = append(positional[1:], opts.runArgs...)
+		}
+	} else {
+		opts.entry = resolveEntry(nil)
+	}
+	return opts, nil
+}
+
+func findCCompiler() (string, error) {
+	if cc := os.Getenv("CC"); cc != "" {
+		if p, err := exec.LookPath(cc); err == nil {
+			return p, nil
+		}
+		return "", fmt.Errorf("configured C compiler CC=%q not found in PATH", cc)
+	}
+	for _, candidate := range []string{"gcc", "clang"} {
+		if p, err := exec.LookPath(candidate); err == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("no C11 compiler found (install gcc or clang, or set CC)")
+}
+
+func nativeOptFlags(optLevel string) []string {
+	switch optLevel {
+	case "O1":
+		return []string{"-O1"}
+	case "O2":
+		return []string{"-O2", "-DNDEBUG"}
+	case "O3":
+		return []string{"-O3", "-DNDEBUG"}
+	case "Os":
+		return []string{"-Os", "-DNDEBUG"}
+	default:
+		return []string{"-O0", "-g"}
+	}
+}
+
+func buildNativeWithOpts(opts buildOptions) error {
+	t0 := time.Now()
+	irProg, checker, sources, bag, err := compilePipeline(opts.entry, opts.testMode)
 	if bag.HasErrors() {
 		fmt.Fprint(os.Stderr, bag.FormatAll(sources))
 	}
 	if err != nil {
 		return err
 	}
+	tFront := time.Since(t0)
+
+	tOpt0 := time.Now()
+	optStats := ir.Optimize(irProg, checker, opts.optLevel)
+	tOpt := time.Since(tOpt0)
+
 	runtimeDir, _ := findVeyraHome()
 	if runtimeDir == "" {
 		return fmt.Errorf("cannot locate Veyra runtime directory (set VEYRA_HOME)")
 	}
+	cc, err := findCCompiler()
+	if err != nil {
+		return err
+	}
 
-	cCode := codegen.Generate(irProg, checker, testMode)
-	tmpC := outPath + ".vy.c"
-	if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
+	tCgen0 := time.Now()
+	cCode := codegen.Generate(irProg, checker, opts.testMode)
+	tCgen := time.Since(tCgen0)
+
+	tmpC := opts.outPath + ".vy.c"
+	if opts.emitC != "" {
+		tmpC = opts.emitC
+	}
+	if err := os.MkdirAll(filepath.Dir(opts.outPath), 0755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(tmpC), 0755); err != nil {
 		return err
 	}
 	if err := os.WriteFile(tmpC, []byte(cCode), 0644); err != nil {
 		return err
 	}
-	defer os.Remove(tmpC)
+	if opts.emitC == "" {
+		defer os.Remove(tmpC)
+	}
 
-	optFlag := "-O0"
-	if release {
-		optFlag = "-O2"
-	}
 	rtC := filepath.Join(runtimeDir, "veyra_runtime.c")
-	gccArgs := []string{
-		"-std=c11", optFlag, "-g",
-		"-I" + runtimeDir,
+	ccArgs := []string{"-std=c11"}
+	ccArgs = append(ccArgs, nativeOptFlags(opts.optLevel)...)
+	ccArgs = append(ccArgs,
+		"-Wall", "-Wextra",
+		"-Wno-unused-parameter", "-Wno-unused-variable", "-Wno-unused-function",
+		"-I"+runtimeDir,
 		tmpC, rtC,
-		"-o", outPath,
+		"-o", opts.outPath,
 		"-lm", "-lpthread",
+	)
+	if opts.verbose {
+		fmt.Fprintf(os.Stderr, "[veyra] frontend+ir: %v | ir-opt: %v (folded=%d, dead=%d, branch=%d, inline=%d) | codegen: %v | opt: -%s\n",
+			tFront.Round(time.Millisecond), tOpt.Round(time.Millisecond),
+			optStats.FoldedExprs, optStats.EliminatedDead, optStats.SimplifiedBranch, optStats.InlinedHintFns,
+			tCgen.Round(time.Millisecond), opts.optLevel)
+		fmt.Fprintf(os.Stderr, "[veyra] %s %s\n", cc, strings.Join(ccArgs, " "))
 	}
-	cmd := exec.Command("gcc", gccArgs...)
-	out, gccErr := cmd.CombinedOutput()
-	if gccErr != nil {
+
+	tCC0 := time.Now()
+	cmd := exec.Command(cc, ccArgs...)
+	out, ccErr := cmd.CombinedOutput()
+	if opts.verbose {
+		fmt.Fprintf(os.Stderr, "[veyra] native cc: %v\n", time.Since(tCC0).Round(time.Millisecond))
+	}
+	if ccErr != nil {
 		return fmt.Errorf("native compilation failed:\n%s", string(out))
 	}
 	return nil
+}
+
+func buildNative(entry, outPath string, release, testMode bool) error {
+	opt := "O0"
+	if release {
+		opt = "O3"
+	}
+	return buildNativeWithOpts(buildOptions{
+		entry:    entry,
+		outPath:  outPath,
+		optLevel: opt,
+		testMode: testMode,
+	})
 }
 
 func cmdNew(args []string) int {
@@ -238,8 +408,12 @@ func cmdInit() int {
 }
 
 func cmdCheck(args []string) int {
-	entry := resolveEntry(args)
-	_, _, sources, bag, err := compilePipeline(entry, false)
+	opts, err := parseBuildOptions(args, false)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	_, _, sources, bag, err := compilePipeline(opts.entry, false)
 	if len(bag.Items) > 0 {
 		fmt.Fprint(os.Stderr, bag.FormatAll(sources))
 	}
@@ -247,36 +421,34 @@ func cmdCheck(args []string) int {
 		fmt.Fprintf(os.Stderr, "check failed: %v\n", err)
 		return 1
 	}
-	fmt.Printf("Checked %s: OK\n", entry)
+	fmt.Printf("Checked %s: OK\n", opts.entry)
 	return 0
 }
 
 func cmdBuild(args []string) int {
-	entry := resolveEntry(args)
-	outPath := ""
-	release := false
-	for i := 0; i < len(args); i++ {
-		if args[i] == "-o" && i+1 < len(args) {
-			outPath = args[i+1]
-			i++
-		} else if args[i] == "--release" {
-			release = true
-		}
+	opts, err := parseBuildOptions(args, false)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
 	}
-	if outPath == "" {
-		base := strings.TrimSuffix(filepath.Base(entry), ".vy")
-		outPath = filepath.Join("build", base)
+	if opts.outPath == "" {
+		base := strings.TrimSuffix(filepath.Base(opts.entry), ".vy")
+		opts.outPath = filepath.Join("build", base)
 	}
-	if err := buildNative(entry, outPath, release, false); err != nil {
+	if err := buildNativeWithOpts(opts); err != nil {
 		fmt.Fprintf(os.Stderr, "build failed: %v\n", err)
 		return 1
 	}
-	fmt.Printf("Built %s -> %s\n", entry, outPath)
+	fmt.Printf("Built %s -> %s (-%s)\n", opts.entry, opts.outPath, opts.optLevel)
 	return 0
 }
 
 func cmdRun(args []string) int {
-	entry := resolveEntry(args)
+	opts, err := parseBuildOptions(args, true)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
 	tmpBin, err := os.CreateTemp("", "veyra-run-*")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -285,12 +457,13 @@ func cmdRun(args []string) int {
 	binPath := tmpBin.Name()
 	tmpBin.Close()
 	defer os.Remove(binPath)
+	opts.outPath = binPath
 
-	if err := buildNative(entry, binPath, false, false); err != nil {
+	if err := buildNativeWithOpts(opts); err != nil {
 		fmt.Fprintf(os.Stderr, "run failed: %v\n", err)
 		return 1
 	}
-	runCmd := exec.Command(binPath)
+	runCmd := exec.Command(binPath, opts.runArgs...)
 	runCmd.Stdin = os.Stdin
 	runCmd.Stdout = os.Stdout
 	runCmd.Stderr = os.Stderr
@@ -299,6 +472,80 @@ func cmdRun(args []string) int {
 			return exitErr.ExitCode()
 		}
 		return 1
+	}
+	return 0
+}
+
+func cmdBench(args []string) int {
+	if len(args) == 0 || args[0] == "--suite" {
+		runner := filepath.Join("scripts", "bench_runner.py")
+		if _, err := os.Stat(runner); err == nil {
+			py, pyErr := exec.LookPath("python3")
+			if pyErr != nil {
+				fmt.Fprintln(os.Stderr, "error: python3 is required to run the benchmark suite")
+				return 1
+			}
+			cmd := exec.Command(py, append([]string{runner}, args...)...)
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			if err := cmd.Run(); err != nil {
+				if exitErr, ok := err.(*exec.ExitError); ok {
+					return exitErr.ExitCode()
+				}
+				return 1
+			}
+			return 0
+		}
+	}
+	opts, err := parseBuildOptions(args, true)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	if opts.optLevel == "O0" {
+		opts.optLevel = "O3"
+	}
+	tmpBin, err := os.CreateTemp("", "veyra-bench-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	binPath := tmpBin.Name()
+	tmpBin.Close()
+	defer os.Remove(binPath)
+	opts.outPath = binPath
+
+	tCompile := time.Now()
+	if err := buildNativeWithOpts(opts); err != nil {
+		fmt.Fprintf(os.Stderr, "bench compile failed: %v\n", err)
+		return 1
+	}
+	compileDur := time.Since(tCompile)
+
+	const runs = 5
+	durations := make([]time.Duration, 0, runs)
+	// Warmup
+	_ = exec.Command(binPath, opts.runArgs...).Run()
+	var lastOut string
+	for i := 0; i < runs; i++ {
+		t0 := time.Now()
+		out, err := exec.Command(binPath, opts.runArgs...).CombinedOutput()
+		dt := time.Since(t0)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "bench execution failed: %v\n%s", err, string(out))
+			return 1
+		}
+		durations = append(durations, dt)
+		lastOut = strings.TrimSpace(string(out))
+	}
+	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
+	fmt.Printf("Benchmark %s (-%s):\n", opts.entry, opts.optLevel)
+	fmt.Printf("  compile: %v\n", compileDur.Round(time.Millisecond))
+	fmt.Printf("  min:     %v\n", durations[0])
+	fmt.Printf("  median:  %v\n", durations[len(durations)/2])
+	fmt.Printf("  max:     %v\n", durations[len(durations)-1])
+	if lastOut != "" {
+		fmt.Printf("  output:  %s\n", lastOut)
 	}
 	return 0
 }
